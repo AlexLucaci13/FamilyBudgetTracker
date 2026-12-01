@@ -17,9 +17,9 @@ const upload = multer({
 });
 
 //function to take in consideration all the errors
-const wrap = (fn) =>(req, res, next) => fn(res, req, next).catch(next);
+const wrap = (fn) =>(req, res, next) => fn(req, res, next).catch(next);
 
-//permite citire de date in format json de la browser
+//let the read date from browser in json format
 app.use(express.json());
 //send all the data from public to browser
 app.use(express.static(path.join(__dirname, '..', 'public')));
@@ -49,36 +49,57 @@ app.get('/api/transactions', wrap(async (req, res) => {
 }));
 
 
-app.post(
-  "/api/transactions",
-  upload.single("receipt"),
-  wrap(async (res, req) => {
-    const { type, sum, category, description, date } = req.body;
+app.post("/api/transactions", upload.single("receipt"), wrap(async (req, res) => {
+  const { type, amount, category, description, date } = req.body;
+  const receiptName = req.file ? await uploadReceipt(req.file) : null;
 
-    if (!["income", "expense"].includes(type)) {
-      return res.status(400).json({ error: "Tip invalid" });
-    }
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return res.status(400).json({ error: "Suma trebuie sa fie pozitiva" });
-    }
-    if (!category || !date) {
-      return res
-        .status(400)
-        .json({ error: "Categoria si data sunt obligatorii" });
-    }
-  
+  const { rows } = await pool.query(
+    `INSERT INTO transactions (type, amount, category, description, date, receipt)
+     VALUES ($1, $2, $3, $4, COALESCE($5::date, CURRENT_DATE), $6)
+     RETURNING id`,
+    [type, amount, category, description || null, date || null, receiptName]
+  );
+  res.status(201).json({ id: rows[0].id });
+}));
 
-  
-})
-);
+app.get("/api/transactions/:id/receipt", wrap(async (req, res) => {
+  const { rows } = await pool.query("SELECT receipt FROM transactions WHERE id = $1", [req.params.id]);
+  if (!rows[0]?.receipt) return res.status(404).send("Receipt not found");
+
+  const receipt = await downloadReceipt(rows[0].receipt);
+  res.type(receipt.contentType || "application/octet-stream");
+  receipt.stream.pipe(res);
+}));
+
+app.delete("/api/transactions/:id", wrap(async (req, res) => {
+  const { rows } = await pool.query(
+    "DELETE FROM transactions WHERE id = $1 RETURNING receipt",
+    [req.params.id]
+  );
+  if (rows[0]?.receipt) await deleteReceipt(rows[0].receipt);
+  res.status(204).end();
+}));
+
+app.get("/api/summary", wrap(async (req, res) => {
+  const { rows } = await pool.query(`
+    SELECT COALESCE(SUM(amount) FILTER (WHERE type = 'income'), 0)  AS income,
+           COALESCE(SUM(amount) FILTER (WHERE type = 'expense'), 0) AS expense
+    FROM transactions
+    WHERE date_trunc('month', date) = date_trunc('month', CURRENT_DATE)
+  `);
+  const { income, expense } = rows[0];
+  res.json({ income, expense, balance: (income - expense).toFixed(2) });
+}));
+
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ error: err.message });
+});
+
 async function start() {
-  try {
-   
-    app.listen(PORT, () => console.log(` Server pornit pe http://localhost:${PORT}`));
-  } catch (err) {
-    console.error(" Pornirea a eșuat:", err.message);
-    process.exit(1);
-  }
+  await createDB();
+  await createBlob();
+  app.listen(PORT, () => console.log(`Server pornit pe http://localhost:${PORT}`));
 }
 
 start();
