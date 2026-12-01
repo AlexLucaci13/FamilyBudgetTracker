@@ -3,9 +3,9 @@ require("dotenv").config();
 
 const express = require("express");
 const path = require("path");
-const multer = requre("multer");
+const multer = require("multer");
 const { pool, createDB } = require("./db");
-const { uploadReceipt, downloadReceipt, deleteReceipt } = require("./db");
+const { createBlob, uploadReceipt, downloadReceipt, deleteReceipt, verifyBlob } = require("./blob");
 
 //creating a server and assign a port
 const app = express();
@@ -16,21 +16,44 @@ const upload = multer({
   storage: multer.memoryStorage()
 });
 
+//function to take in consideration all the errors
+const wrap = (fn) =>(req, res, next) => fn(res, req, next).catch(next);
+
 //permite citire de date in format json de la browser
 app.use(express.json());
 //send all the data from public to browser
-app.use(express.static(path.join(__driname,"..","public")));
+app.use(express.static(path.join(__dirname, '..', 'public')));
 
-app.get('/api/transactions', wrap(async (res,req)=>{
-    const data = await storage.loadBudget();
-    res.json(data.transactions);
+//check status of the app
+app.get('/api/health', wrap(async (req, res)=>
+{
+  await pool.query("SELECT 1");
+  await verifyBlob();
+  res.json({status: "ok"});
+}
+));
+
+//getting transactions list
+app.get('/api/transactions', wrap(async (req, res) => {
+  const month = req.query.month || null;
+
+  const { rows } = await pool.query(
+    `SELECT id, type, amount, category, description, date, receipt
+     FROM transactions
+     WHERE ($1::text IS NULL OR TO_CHAR(date, 'YYYY-MM') = $1)
+     ORDER BY date DESC`,
+    [month]
+  );
+
+  res.json(rows);
 }));
+
 
 app.post(
   "/api/transactions",
   upload.single("receipt"),
   wrap(async (res, req) => {
-    const { type, category, description, date } = req.body;
+    const { type, sum, category, description, date } = req.body;
 
     if (!["income", "expense"].includes(type)) {
       return res.status(400).json({ error: "Tip invalid" });
@@ -45,18 +68,17 @@ app.post(
     }
   
 
-  const data = await storage.loadBudget();
-  const transaction = {
-    id: crypto.randomUUID(),
-    type,
-    amount: Math.round(amount * 100) / 100,
-    category: String(category).trim().slice(0, 50),
-    description: String(description || '').trim().slice(0, 200),
-    date,
-    receipt,
-  };
-  data.transactions.push(transaction);
-  await storage.saveBudget(data);
-  res.status(201).json(transaction);
+  
 })
 );
+async function start() {
+  try {
+   
+    app.listen(PORT, () => console.log(` Server pornit pe http://localhost:${PORT}`));
+  } catch (err) {
+    console.error(" Pornirea a eșuat:", err.message);
+    process.exit(1);
+  }
+}
+
+start();

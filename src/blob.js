@@ -3,24 +3,33 @@ const crypto = require("crypto");
 
 const connectionString = process.env.AZURE_STORAGE_CONNECTION_STRING;
 const service = BlobServiceClient.fromConnectionString(connectionString);
-const contaier = service.getBlobBatchClient(AZURE_STORAGE_CONTAINER || "receipts");
+const container = service.getBlobBatchClient(AZURE_STORAGE_CONTAINER || "receipts");
+
+async function createBlob() {
+    await container.createIfNotExists();
+}
 
 async function uploadReceipt(file)
 {
-    const name = "";
-    await ContainerClient.getBlockBlobClien(name).uploadData(file.buffer,{
-        blobHTTPHeaders : { blobContentType: file.mimetype}
-    });
+    const month = new Date().toISOString().slice(0, 7);9
+    const name = `${month}/${crypto.randomUUID()}`;
+
+    await container.getBlockBlobClient(name).uploadData(file.buffer, {
+        blobHTTPHeaders: { blobContentType: file.mimetype },
+      });
     return name;
-}
+    }
 
 async function downloadReceipt(name){
-    await ContainerClient.getBlockBlobClien(name).download();
-
+    await container.getBlobClient(name).download();
 }
 
 async function deleteReceipt(name){
-    await ContainerClient.getBlockBlobClien(name).deleteIfExists();
+    await container.getBlobClient(name).deleteIfExists();
 }
 
-module.exports = { uploadReceipt, downloadReceipt, deleteReceipt} ;
+async function verifyBlob() {
+    return container.exists();
+  }
+
+module.exports = { createBlob, uploadReceipt, downloadReceipt, deleteReceipt, verifyBlob} ;
