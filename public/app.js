@@ -124,6 +124,7 @@ $('form').addEventListener('submit', async (e) => {
   form.reset();
   form.elements.date.value = today();
   refresh();
+  loadUser();
 });
 
 
