@@ -1,4 +1,3 @@
-
 const $ = (id) => document.getElementById(id);
 const fmt = (n) =>
   Number(n).toLocaleString('ro-RO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' RON';
@@ -89,6 +88,17 @@ function showCategories(transactions) {
   }
 }
 
+async function loadUser() {
+  try {
+    const response = await fetch("/.auth/me");
+    if (!response.ok) return;             
+    const [cont] = await response.json();
+    if (!cont) return;
+    $('userName').textContent = cont.user_id;
+    $('user').hidden = false;
+  } catch {
+  }
+}
 
 async function deleteTransaction(id) {
   if (!confirm('Delete this transaction?')) return;

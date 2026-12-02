@@ -19,6 +19,14 @@ const upload = multer({
 //function to take in consideration all the errors
 const wrap = (fn) =>(req, res, next) => fn(req, res, next).catch(next);
 
+const allowedUsers = (process.env.ALLOWED_USERS || "").toLowerCase().split(',').map((e) => e.trim()).filter(Boolean);
+app.use((req, res, next) => {
+  const email = (req.get("x-ms-client-principal-name") || "").toLowerCase();
+  if (allowedUsers.includes(email)) return next();
+  res.status(403).send(`You don't have access to this app.<a href="/.auth/logout">LogOut</a>`);
+});
+
+
 //let the read date from browser in json format
 app.use(express.json());
 //send all the data from public to browser
